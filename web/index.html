@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Property Manager (LOCAL)</title>
+
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 2rem; }
+    h1 { margin-bottom: 0.5rem; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+    form { display: grid; gap: .6rem; }
+    label { display: grid; gap: .2rem; }
+    input, textarea, button { padding: .6rem .8rem; font-size: 1rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { border: 1px solid #ddd; padding: .5rem; text-align: left; }
+    .row-actions { display: flex; gap: .5rem; }
+    .note { background: #f6ffed; border: 1px solid #b7eb8f; padding: .6rem .8rem; margin: .6rem 0; }
+    .error { background: #fff1f0; border: 1px solid #ffa39e; padding: .6rem .8rem; margin: .6rem 0; }
+    .pill { display:inline-block; padding:.2rem .5rem; border-radius:999px; background:#eee; }
+  </style>
+</head>
+<body>
+  <h1>Property Manager</h1>
+  <p class="pill">Frontend (Apache) ←→ API (Spring Boot) ←→ MySQL</p>
+
+  <div id="msg"></div>
+
+  <div class="grid">
+    <section>
+      <h2>Crear / Editar</h2>
+      <form id="propForm">
+        <input type="hidden" id="propId" />
+        <label>
+          Dirección*
+          <input id="address" required />
+        </label>
+        <label>
+          Precio (USD)*
+          <input id="price" type="number" step="0.01" min="0" required />
+        </label>
+        <label>
+          Tamaño (m²)*
+          <input id="size" type="number" step="0.01" min="0" required />
+        </label>
+        <label>
+          Descripción
+          <textarea id="description" rows="4" maxlength="1000"></textarea>
+        </label>
+        <div>
+          <button type="submit" id="saveBtn">Guardar</button>
+          <button type="button" id="resetBtn">Limpiar</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Listado</h2>
+      <div>
+        <label>Buscar por dirección: <input id="search" placeholder="ej: Brickell" /></label>
+      </div>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Dirección</th><th>Precio</th><th>Tamaño</th><th>Acciones</th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+  </div>
+  <script>
+  console.log("FRONTEND CARGADO: OK");
+</script>
+
+
+  <script>
+    const API_BASE = "http://localhost:8080/api/properties";
+    console.log("API_BASE =", API_BASE);
+
+
+
+    const msg = document.getElementById('msg');
+    function note(html, ok=true) {
+      msg.innerHTML = '<div class="'+(ok?'note':'error')+'">'+html+'</div>';
+      setTimeout(()=>{ msg.innerHTML=''; }, 3500);
+    }
+
+    const form = document.getElementById('propForm');
+    const id = document.getElementById('propId');
+    const address = document.getElementById('address');
+    const price = document.getElementById('price');
+    const size = document.getElementById('size');
+    const description = document.getElementById('description');
+    const rows = document.getElementById('rows');
+    const search = document.getElementById('search');
+
+    function rowHtml(p) {
+      return \`<tr>
+        <td>\${p.id}</td>
+        <td>\${p.address}</td>
+        <td>\${p.price}</td>
+        <td>\${p.size}</td>
+        <td class="row-actions">
+          <button data-id="\${p.id}" data-act="view">Ver</button>
+          <button data-id="\${p.id}" data-act="edit">Editar</button>
+          <button data-id="\${p.id}" data-act="del">Eliminar</button>
+        </td>
+      </tr>\`;
+    }
+
+    async function loadAll() {
+      try {
+        const r = await fetch(API_BASE);
+        const data = await r.json();
+        const q = search.value.toLowerCase();
+        const filtered = data.filter(p => p.address.toLowerCase().includes(q));
+        rows.innerHTML = filtered.map(rowHtml).join('');
+      } catch (e) {
+        note("No se pudo cargar el listado: " + e.message, false);
+      }
+    }
+
+    rows.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const pid = btn.dataset.id;
+      const act = btn.dataset.act;
+      if (act === 'view' || act === 'edit') {
+        const r = await fetch(API_BASE + '/' + pid);
+        if (!r.ok) return note("No encontrado", false);
+        const p = await r.json();
+        id.value = p.id;
+        address.value = p.address;
+        price.value = p.price;
+        size.value = p.size;
+        description.value = p.description || '';
+        if (act === 'view') note("Registro cargado (solo visualización)");
+      }
+      if (act === 'del') {
+        if (!confirm('¿Eliminar propiedad #' + pid + '?')) return;
+        const r = await fetch(API_BASE + '/' + pid, { method: 'DELETE' });
+        if (r.status === 204) { note("Eliminado"); loadAll(); }
+        else { note("No se pudo eliminar", false); }
+      }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = JSON.stringify({
+        address: address.value.trim(),
+        price: Number(price.value),
+        size: Number(size.value),
+        description: description.value.trim()
+      });
+      try {
+        let r;
+        if (id.value) {
+          r = await fetch(API_BASE + '/' + id.value, { method:'PUT', headers:{'Content-Type':'application/json'}, body });
+        } else {
+          r = await fetch(API_BASE, { method:'POST', headers:{'Content-Type':'application/json'}, body });
+        }
+        if (!r.ok) {
+          const err = await r.json().catch(()=>({error: r.statusText}));
+          throw new Error(err.error || JSON.stringify(err));
+        }
+        note(id.value ? "Actualizado" : "Creado");
+        id.value=''; form.reset(); loadAll();
+      } catch (e2) {
+        note("Error: " + e2.message, false);
+      }
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      id.value=''; form.reset();
+    });
+
+    search.addEventListener('input', loadAll);
+
+    loadAll();
+  </script>
+</body>
+</html>

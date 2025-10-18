@@ -1,0 +1,5 @@
+/api/target/
+/.idea/
+/.vscode/
+/web/node_modules/
+*.log

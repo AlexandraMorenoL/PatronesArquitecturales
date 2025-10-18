@@ -1,0 +1,8 @@
+### Demo: crea y consulta propiedades (puedes usar REST Client de VSCode o curl)
+POST https://api.TU_DOMINIO/api/properties
+Content-Type: application/json
+
+{"address":"Brickell Ave 1200","price":350000,"size":72.0,"description":"1BR close to bay"}
+
+###
+GET https://api.TU_DOMINIO/api/properties
